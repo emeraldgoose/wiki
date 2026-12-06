@@ -1,7 +1,7 @@
 ---
 title: "One attempt isn't enough: Letting coding agents try again changes the leaderboard"
-description: "Databricks AI Research introduces a lightweight “Try Again” evaluation protocol that lets coding agents retry after test failures, showing substantially higher solve rates and different model rankings than one-shot benchmarks."
-tags: [source, databricks, ai-research, evaluation, coding-agents, en]
+description: "Databricks' Try Again evaluation: on failure, agents get high-level feedback (number of passing checks, not which or why) and up to five attempts in the same workspace — rankings change (Sonnet 5 led GPT-6 Sol by ~10 points one-shot; GPT-6 Sol overtakes by 5), solve rates rise 55–67% (SWE-bench-Live) and 8–23% (Databricks Bench V2) by attempt five, and the evaluation exposes both successful self-correction and wrong-hypothesis deepening."
+tags: [source, databricks, en]
 locale: en
 source_url: "https://www.databricks.com/blog/one-attempt-isnt-enough-letting-coding-agents-try-again-changes-leaderboard"
 blog: databricks
@@ -10,42 +10,34 @@ published_date: 2026-12-06
 
 # One attempt isn't enough: Letting coding agents try again changes the leaderboard
 
-**Source**: [One attempt isn't enough: Letting coding agents try again changes the leaderboard](https://www.databricks.com/blog/one-attempt-isnt-enough-letting-coding-agents-try-again-changes-leaderboard) — Databricks AI Research · **Published**: 2026-12-03
+**Source**: [databricks.com/blog/one-attempt-isnt-enough-letting-coding-agents-try-again-changes-leaderboard](https://www.databricks.com/blog/one-attempt-isnt-enough-letting-coding-agents-try-again-changes-leaderboard) · **Published**: 2026-12-03
 
 ## Overview
 
-Coding agents are now a substantial part of how software gets written, and Databricks' internal metrics show the shift: merged pull requests per engineer rose roughly 5.3 times over two years as agentic coding tools became widely adopted. At the same time, the benchmarks used to compare agents are increasingly out of step with how developers actually work. Most evaluations give an agent a repository, an environment, tests and a prompt, then grade the first attempt. That measures one-shot performance, but real usage is iterative: an engineer reviews the output, notices something wrong and asks for another pass.
+Coding agents have become a massive productivity multiplier for software engineering: merged PRs per engineer at Databricks jumped ~5.3x over the past two years alongside widespread adoption of agentic coding tools. As agents become central to how software is built, better measurement matters — especially at Databricks, where the research team iterates on Genie (the AI experience for data-driven tasks) and Smart Routing in Unity AI Gateway (automatic model selection for coding tasks). Most evaluations measure single-turn execution: agents get a codebase, environment, tests and prompt, and are graded on their first attempt — what they can solve one-shot, not their ability to recover when the first attempt fails. In practice, developers routinely ask agents to revise their work.
 
-The article's argument is that this gap matters for everyday tooling decisions as well as research. Databricks points to products such as Genie Code and Smart Routing in Unity AI Gateway, where users routinely go back and forth with an agent and a model is selected per task. A benchmark that captures recovery from failure is a better proxy for those settings than a single-attempt leaderboard.
+Evaluating that recovery behavior at scale usually requires a simulator with a second agent acting as human-in-the-loop generating tailored multi-turn critiques — extra complexity and new failure modes (feedback leaking ground-truth solutions, injecting variability and bias). Instead, the paper tests a simpler approach: "Try Again" evaluation. If a model's solution fails to pass a test, it gets exactly: "Not quite right, try again. You passed X of Y checks" — how many checks passed, not which ones failed or why, much like a user who knows the solution isn't right yet. Up to five attempts, continuing from the previous solution in the same workspace, ending on success or exhaustion; cumulative solve rate (percentage of tasks completed within the first N attempts) reported.
 
-The proposed method is deliberately simple. Instead of building a simulated human feedback loop — usually a second agent acting as a reviewer, which adds complexity and its own failure modes — the evaluation simply tells the agent to try again when a test fails. The feedback template is minimal: the agent learns how many checks passed, not which ones failed or why. That level of signal mirrors a user who knows the result is not right yet but cannot or does not want to provide detailed debugging guidance.
+Benchmarks: SWE-bench-Live (97 curated tasks whose ground-truth patches passed in three independent runs, filtering flaky/ungradeable ones) and the internal Databricks Bench V2 (100 tasks from internal coding-agent usage: prompt + environment with repository commit + workspace files + rubric).
 
 ## Key points
 
-- **The evaluation is one prompt more, not a simulator.** `Try Again` appends a generic high-level retry message after the failed attempt; no second agent is introduced, so there is no reviewer that must be steered away from leaking ground truth or introducing bias.
-- **Retries produce large gains.** On SWE-bench-Live, the GPT-6 configurations evaluated solved roughly 55–67% more tasks by the fifth attempt than on the first; on the internal Databricks Bench V2, the six agents improved between 8 and 23% over their first attempt.
-- **Rankings can flip.** On SWE-bench-Live, Sonnet 5 initially led by nearly ten percentage points over GPT-6 Sol, but GPT-6 Sol overtook it and finished ahead by five points; on Databricks Bench V2, GPT-6 Astra's early 9–11 point lead converged to 95–97% success for all three models by the fifth attempt.
-- **Some recoveries fail in instructive ways.** In one SWE-bench-Live format-detection case, an agent spent all five attempts refining how it recognized CSV files, while the failing check concerned invalid-input handling — a reminder that retrying does not guarantee the right diagnosis is fixed.
+- **Rankings change.** SWE-bench-Live: Sonnet 5 leads GPT-6 Sol by ~10 points one-shot; GPT-6 Sol overtakes by 5 after iterations. Databricks Bench V2: GPT-6 Astra's 9–11 point lead over Sonnet 5.5/GPT-6 Sol converges to 95–97% for all three by attempt five.
+- **Success rates rise substantially.** SWE-bench-Live: GPT-6 configurations solve 55–67% more tasks by the fifth attempt than the first; Databricks Bench V2: 8–23% more from already-high rates.
+- **The minimal-feedback finding.** The count-only feedback is enough to drive 50%+ improvements — agents re-examine the task and their own solution, finding overlooked edge cases or over-broad assumptions.
+- **The failure mode.** Some agents deepen the wrong hypothesis: the format-detection agent spent all five attempts improving CSV recognition while the failing check tested invalid-input handling.
+- **The implication.** One-shot evaluations underestimate iterative capability and can mis-rank models — what Genie Code and Smart Routing need is feedback-response measurement.
 
 ## Details
 
-### Method and setup
+### Why count-only feedback is the honest simulation
 
-The evaluation runs each benchmark as usual but with a retry loop. When an agent's solution fails a test, the harness returns a short message of the form "not quite right, try again," together with a count of how many checks passed. The agent is not told which check failed or why; the ceiling of five total attempts applies, and the run continues under the same workspace so it can revise its previous solution rather than starting over. The reported metric is the cumulative solve rate after N attempts, which makes the comparison to one-shot pass rates explicit.
+The simulator-with-critiques approach risks two experimental failures: leaking ground truth (critiques that name the fix) and injecting the simulator's own biases into the comparison. Count-only feedback avoids both by construction — it gives exactly what a non-expert user can observe (something's wrong, some checks pass) and nothing that names the failure. The 50%+ improvement under this minimal signal is then a measurement of the agent's self-diagnosis, not of feedback quality — which is what makes cross-model comparison meaningful.
 
-Two benchmarks were used. The first is SWE-bench-Live, where agents solve GitHub issues and are graded against the tests from the eventual pull request. To keep the comparison stable, the team curated 97 tasks whose ground-truth patches had passed in three independent runs, filtering out flaky or ungradeable cases. The second is Databricks Bench V2, an internal benchmark of 100 tasks derived from real coding-agent usage at Databricks. Each item specifies a natural-language task, a repository snapshot with the relevant commit and workspace files, and a rubric against which the agent's output is judged. The dataset design matters for reading the results: SWE-bench-Live leans on executable tests, while Bench V2 leans on rubric-based grading of realistic internal work.
+### The wrong-hypothesis finding's diagnostic value
 
-### Reading the numbers
-
-The headline gain is substantial. On SWE-bench-Live, the GPT-6 configurations evaluated solved approximately 55–67% more tasks by the fifth attempt than they did on the first attempt. On Databricks Bench V2, where baseline success rates start higher, the six agents still solved 8–23% more tasks by the fifth attempt. The article is careful to note that these improvements are not monotonic for every model: a model that starts ahead can converge with several others; the spread narrows as attempts accumulate. On Bench V2, GPT-6 Astra began with a 9–11 point lead over both Sonnet 5.5 and GPT-6 Sol and all three converged to 95–97% success by the fifth attempt.
-
-The ordering result is the subtler one. On SWE-bench-Live, Sonnet 5 initially outperformed GPT-6 Sol by nearly ten percentage points; with retries allowed, GPT-6 Sol improved steadily across attempts and ended up five points ahead. The article's interpretation is not that one model is categorically better but that a one-shot comparison measures the wrong property for iterative workflows, where recovery from a failed attempt is itself a capability. Databricks frames the relevance directly: these two evaluations inform work on Genie Code and Smart Routing, where users iterate with agents rather than accepting a single answer.
-
-### Where retries still fail
-
-Not every retry converges on the right solution. The paper's most instructive counterexample is a format-detection task in SWE-bench-Live: the agent spent all five attempts polishing how it recognized CSV files, while the failing check actually tested handling of invalid inputs. The agent was not simply making random edits; it was refining a hypothesis that was locally plausible but wrong. The article uses this to qualify the headline numbers: additional attempts expose both genuinely useful self-correction and misdirection that wastes effort. That nuance matters for teams deciding how much compute to spend on retries, and it reinforces the point that "try again" should not be read as a guarantee of eventual success.
+The five-attempt CSV example is the evaluation's most instructive negative result: without knowing *which* check failed, the agent re-reads its own solution and doubles down on the most plausible failure theory — which may be wrong. This is the same deepening-vs-recovery split ReFocus documents (premature answers deepening vs retrying correctly), here measured in a coding context. The evaluation makes this behavior visible per-task, which is the data needed to build recovery training (the Try-Again-eval relationship to the persistent-exploration literature).
 
 ## References
 
-- Article: [One attempt isn't enough: Letting coding agents try again changes the leaderboard](https://www.databricks.com/blog/one-attempt-isnt-enough-letting-coding-agents-try-again-changes-leaderboard) (Databricks AI Research, published 2026-12-03; authors Krista Opsahl-Ong, Ivan Zhou and Erich Elsen)
-- Benchmarks referenced: SWE-bench-Live (curated 97-task subset in the evaluation) and the internal Databricks Bench V2 (100 tasks)
+- Source: [databricks.com/blog/one-attempt-isnt-enough-letting-coding-agents-try-again-changes-leaderboard](https://www.databricks.com/blog/one-attempt-isnt-enough-letting-coding-agents-try-again-changes-leaderboard)
