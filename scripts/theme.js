@@ -56,4 +56,36 @@
       if (!d.contains(ev.target)) d.removeAttribute("open");
     });
   });
+
+  /* Reading view: on desktop doc pages the sticky header slides away while
+   * scrolling down so it never covers the text, and returns on the way up.
+   * Portal pages and narrow screens are untouched. The transform is CSS
+   * (site_css.py); this only toggles the class, throttled to one frame. */
+  var header = document.querySelector("body.doc .site-header");
+  var wide = window.matchMedia ? window.matchMedia("(min-width: 901px)") : null;
+  if (header && wide) {
+    var lastY = window.pageYOffset;
+    var ticking = false;
+    function applyHeader() {
+      ticking = false;
+      var y = Math.max(0, window.pageYOffset);
+      var dy = y - lastY;
+      var menuOpen = header.querySelector("details.lang-menu[open]");
+      var zooming = document.querySelector(".lightbox.is-open");
+      if (!wide.matches || menuOpen || zooming || y < 80 || dy < -6) {
+        header.classList.remove("is-hidden");
+      } else if (dy > 6) {
+        header.classList.add("is-hidden");
+      }
+      lastY = y;
+    }
+    window.addEventListener("scroll", function () {
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(applyHeader);
+    }, { passive: true });
+    header.addEventListener("focusin", function () {
+      header.classList.remove("is-hidden");
+    });
+  }
 })();
