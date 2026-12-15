@@ -68,7 +68,7 @@ I18N = {
         "count": "documents",
         "footer": "Built from content/ by scripts/make_index.py.",
         "no_date": "—",
-        "uncategorized": "Uncategorized",
+        "uncategorized": "Other",
         "pending_title": "Pending",
         "pending_intro": "Collected from the source feeds but not yet written. These are placeholders, not readable articles.",
         "no_pending": "Nothing pending.",
@@ -106,7 +106,7 @@ I18N = {
         "count": "개 문서",
         "footer": "scripts/make_index.py가 content/에서 생성.",
         "no_date": "—",
-        "uncategorized": "미분류",
+        "uncategorized": "기타",
         "pending_title": "작성 대기",
         "pending_intro": "원본 피드에서 수집했으나 아직 본문을 작성하지 않은 항목입니다. 읽을 수 있는 글이 아닌 자리표시자입니다.",
         "no_pending": "대기 중인 항목이 없습니다.",
@@ -149,14 +149,23 @@ CATEGORY_TAGS = [
     "machine-learning", "infrastructure",
 ]
 
-# Many articles carry only provenance tags (source/rss/blog) plus a
-# publisher, with no explicit category tag — that left ~51 documents per
-# language rendering as "—" in the Category column and invisible to the
-# category facet. These keyword sets let the index infer a category from the
-# subject tags and title that are already present, without editing content.
+# Many documents carry only provenance tags (source/rss/blog) plus a
+# publisher, with no explicit category tag — that left them rendering as
+# "—" in the Category column and invisible to the category facet. These
+# keyword sets let the index infer a category from the subject tags and
+# title that are already present, without editing content.
 #
 # First match wins, so order is most-specific first. Deliberately does NOT
-# invent a category it has no signal for: unmatched rows still show "—".
+# invent a category it has no signal for: unmatched documents fall into
+# the catch-all category (기타/Other) at collect time.
+#
+# Inference runs in two passes. The first pass uses CATEGORY_KEYWORDS with
+# the original token matching. Only when that finds nothing does the second
+# pass try CATEGORY_KEYWORDS_EXTRA (topic tags actually used in content,
+# e.g. robotics/computer-vision/video-generation, plus Korean terms for
+# Korean titles/descriptions) with hyphen-split tokens ("jit-agent" also
+# matches "agent"). The second pass only fills blanks, so documents that
+# already had a category never change category.
 CATEGORY_KEYWORDS = [
     ("ai-engineering", {
         "ai-agents", "agents", "agent", "agent-harness", "llm", "llms",
@@ -190,6 +199,45 @@ CATEGORY_KEYWORDS = [
     }),
 ]
 
+CATEGORY_KEYWORDS_EXTRA = [
+    ("ai-engineering", {
+        "agentic-systems", "agentic", "agent-systems", "llm-agents",
+        "multi-agent", "tool-use", "computer-use", "gui-agents",
+        "safety", "guardrails", "alignment", "red-teaming",
+        "open-weight-models", "ai-governance",
+        "에이전트", "추론", "평가", "벤치마크",
+    }),
+    ("data-engineering", {
+        # No publisher names (databricks, aws, ...): those blogs publish
+        # ML/AI/infrastructure pieces too, so the category must come from
+        # the article's subject keywords, not its source.
+        "delta", "unity-catalog", "data-pipeline", "msk",
+        "data-governance", "data-sharing", "opensharing", "semantic-layer",
+        "postgres", "postgresql", "lakebase",
+        "데이터", "파이프라인",
+    }),
+    ("infrastructure", {
+        "gpu", "serving", "deployment", "scaling", "serverless",
+        "disaster-recovery", "opensearch",
+        "인프라", "서빙",
+    }),
+    ("machine-learning", {
+        "robotics", "computer-vision", "video-generation", "world-models",
+        "3d-vision", "vision-language", "3d-reconstruction", "3d-generation",
+        "generative-models", "image-generation", "diffusion-models", "vla",
+        "image-editing", "vision", "interpretability",
+        "vision-language-action", "benchmark", "benchmarks",
+        "foundation-models", "video", "image", "generation", "reasoning",
+        "language-models", "llm-training", "pretraining", "post-training",
+        "distillation", "quantization", "efficiency", "anomaly-detection",
+        "로보틱스", "컴퓨터비전", "비전", "생성", "학습", "모델",
+    }),
+    ("computer-science", {
+        "security", "cryptography", "privacy",
+        "보안", "알고리즘",
+    }),
+]
+
 
 def infer_category(tags, title, summary=""):
     """Best-effort category from a document's existing tags and title.
@@ -212,12 +260,28 @@ def infer_category(tags, title, summary=""):
     if explicit:
         return explicit
 
-    haystack = {t.lower() for t in tags if t.lower() not in {s.lower() for s in STRUCTURAL_TAGS}}
+    structural = {s.lower() for s in STRUCTURAL_TAGS}
+    haystack = {t.lower() for t in tags if t.lower() not in structural}
     haystack |= set(re.findall(r"[a-z][a-z0-9\-]{2,}", (title or "").lower()))
     haystack |= set(re.findall(r"[a-z][a-z0-9\-]{2,}", (summary or "").lower()))
 
     for category, keys in CATEGORY_KEYWORDS:
         if haystack & keys:
+            return TAG_LABEL.get(category, category)
+
+    # Second pass, only for documents the first pass left uncategorized:
+    # split hyphenated tokens ("jit-agent" -> "jit", "agent") and collect
+    # Korean words, then match against the extra keyword sets (which also
+    # include the first-pass keywords, so a split token can match them).
+    expanded = set(haystack)
+    for tok in list(haystack):
+        expanded.update(tok.split("-"))
+    for text in (title or "", summary or ""):
+        expanded.update(re.findall(r"[가-힣]{2,}", text))
+
+    base = dict(CATEGORY_KEYWORDS)
+    for category, keys in CATEGORY_KEYWORDS_EXTRA:
+        if expanded & (keys | base.get(category, set())):
             return TAG_LABEL.get(category, category)
     return ""
 
@@ -300,7 +364,11 @@ def collect(lang):
 
             tags = [t.strip() for t in meta.get("tags", "").strip("[]").split(",") if t.strip()]
             title = meta.get("title") or rel.rsplit("/", 1)[-1].replace("_", " ")
-            category = infer_category(tags, title, meta.get("description", ""))
+            # No subject signal -> the catch-all category (기타/Other), so
+            # every document has a category in the table, facet, navigator
+            # and filter instead of a blank/"—".
+            category = (infer_category(tags, title, meta.get("description", ""))
+                        or I18N[lang]["uncategorized"])
             blog = BLOG_LABEL.get(meta.get("blog", "").strip(),
                                   meta.get("blog", "").strip())
 
