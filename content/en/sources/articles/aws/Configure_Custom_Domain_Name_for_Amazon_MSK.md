@@ -4,6 +4,7 @@ description: "Custom advertised listener hostnames for Amazon MSK Provisioned cl
 date: 2026-08-25
 tags: [source, article, en]
 locale: en
+source_url: "https://aws.amazon.com/blogs/big-data/amazon-msk-simplifies-configuring-custom-domain-names/"
 blog: aws
 published_date: 2026-08-25
 ---

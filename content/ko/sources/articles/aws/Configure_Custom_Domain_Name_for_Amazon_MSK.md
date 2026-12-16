@@ -4,6 +4,7 @@ description: NLB·DNS·ACM 인증서로 MSK Provisioned 클러스터(ZooKeeper·
 date: 2026-08-25
 tags: [aws, kafka, msk, networking, dns, ko]
 locale: ko
+source_url: "https://aws.amazon.com/blogs/big-data/amazon-msk-simplifies-configuring-custom-domain-names/"
 blog: aws
 ---
 
