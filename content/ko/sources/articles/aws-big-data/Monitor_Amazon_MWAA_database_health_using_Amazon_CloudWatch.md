@@ -5,7 +5,6 @@ tags: [source, aws, 빅데이터, airflow, 모니터링, cloudwatch, ko]
 locale: ko
 source_url: "https://aws.amazon.com/blogs/big-data/monitor-amazon-mwaa-database-health-using-amazon-cloudwatch"
 blog: aws-big-data
-published: "2026-12-28"
 published_date: "2026-12-29"
 ---
 

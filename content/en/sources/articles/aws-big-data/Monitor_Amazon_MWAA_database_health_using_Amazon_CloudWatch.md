@@ -5,7 +5,6 @@ tags: [source, aws, big-data, airflow, monitoring, cloudwatch, en]
 locale: en
 source_url: "https://aws.amazon.com/blogs/big-data/monitor-amazon-mwaa-database-health-using-amazon-cloudwatch"
 blog: aws-big-data
-published: "2026-12-28"
 published_date: "2026-12-29"
 ---
 
